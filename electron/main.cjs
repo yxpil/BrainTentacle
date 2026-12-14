@@ -42,6 +42,32 @@ if (!gotLock) {
   app.quit();
 }
 
+// ── 重复开启检测 ──
+// Electron 的单实例锁负责"唤起已有窗口"，这里额外在 userData 留一个 PID 标记：
+// 启动时若发现标记指向仍存活的旧实例，就记一条日志，托盘出现多图标时可据此定位残留进程。
+// 只写一个很小的 JSON，不碰业务数据；任何失败一律静默，绝不影响主流程。
+function checkInstanceMark() {
+  let mark = '';
+  try {
+    mark = path.join(app.getPath('userData'), 'bit-instance.json');
+    if (fs.existsSync(mark)) {
+      const prev = JSON.parse(fs.readFileSync(mark, 'utf8'));
+      if (prev && prev.pid && prev.pid !== process.pid) {
+        let alive = false;
+        try { process.kill(prev.pid, 0); alive = true; } catch {}
+        console.info(`[BIT][instance] 重复开启检测：旧 pid=${prev.pid} ${alive ? '仍存活(残留)' : '已退出'}，当前 pid=${process.pid}，gotLock=${gotLock}`);
+      } else {
+        console.info(`[BIT][instance] 重复开启检测：无其他实例，当前 pid=${process.pid}`);
+      }
+    }
+  } catch (e) {
+    console.warn('[BIT][instance] 检测旧实例失败:', e.message);
+  }
+  try {
+    if (mark) fs.writeFileSync(mark, JSON.stringify({ pid: process.pid, at: Date.now() }));
+  } catch {}
+}
+
 // bit-asset 协议特权：必须在任何 ready 之前注册（convertFileSrc shim 的文件访问通道）
 protocol.registerSchemesAsPrivileged([
   {
@@ -261,6 +287,11 @@ function traySized(img) {
 }
 
 function createTray() {
+  // 托盘检测：已被创建且没销毁就直接复用，杜绝重复开启时注册出第二个托盘图标
+  if (tray && !tray.isDestroyed()) {
+    console.info('[BIT][tray] 已存在托盘，跳过重复创建');
+    return;
+  }
   try {
     const { nativeImage } = require('electron');
     const trayImg = traySized(nativeImage.createFromPath(ICON));
@@ -271,9 +302,20 @@ function createTray() {
     return;
   }
   tray.setToolTip(''); // 不显示系统 tooltip（悬浮预览小窗本身就是反馈，避免文字重叠）
+  // Linux 的 AppIndicator/StatusNotifierItem 在 GNOME 下常常不派发 right-click 事件，
+  // 设一个原生 context menu 兜底：右键至少弹出菜单，点击菜单项仍走原来的网页面板。
+  // Windows/macOS 保持原行为（right-click 事件直接弹面板，不显示原生菜单）。
+  if (process.platform === 'linux') {
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '任务面板', click: () => { console.info('[BIT][tray] menu:status'); hideHoverWindow(); showStatusWindow(true); } },
+      { label: '显示主窗口', click: () => { console.info('[BIT][tray] menu:main'); hideHoverWindow(); showWindow(); } },
+      { type: 'separator' },
+      { label: '退出', click: () => app.quit() },
+    ]));
+  }
   // 右键托盘 = 直接弹出任务面板网页（无原生菜单）；左键 = 主界面；悬浮 = 小窗预览
-  tray.on('right-click', () => { hideHoverWindow(); showStatusWindow(true); });
-  tray.on('click', () => { hideHoverWindow(); showWindow(); }); // Windows 单击托盘图标
+  tray.on('right-click', () => { console.info('[BIT][tray] right-click fired'); hideHoverWindow(); showStatusWindow(true); });
+  tray.on('click', () => { console.info('[BIT][tray] click fired'); hideHoverWindow(); showWindow(); }); // Windows 单击托盘图标
   tray.on('mouse-move', onTrayMouseMove); // Windows 托盘 mouse-move：停够 trayHoverDelay 才弹小窗
 }
 
@@ -1635,6 +1677,8 @@ async function smokeCheck() {
 }
 
 app.on('second-instance', () => {
+  // 重复开启被单实例锁拦下：新进程会在启动阶段退出，这里由老进程唤起窗口
+  console.info('[BIT][instance] 检测到重复开启（second-instance），唤起已有窗口');
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
@@ -1643,6 +1687,7 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   console.log('[boot-dbg] whenReady');
+  checkInstanceMark();
   setAppMenu();
   handleAssetProtocol();
   // 语音输入：渲染进程 getUserMedia 必须放行 media（麦克风）权限，否则录音直接被拒；
@@ -1728,6 +1773,14 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('bit:version', () => VERSION);
+
+  // 诊断接口：供自检/测试查询重复开启与托盘状态，不改任何行为
+  ipcMain.handle('bit:diagnostics', () => ({
+    pid: process.pid,
+    gotLock,
+    trayAlive: !!(tray && !tray.isDestroyed()),
+    windowAlive: !!(win && !win.isDestroyed()),
+  }));
 
   // 前端 → 应用事件广播（多窗口场景；当前单窗口）
   ipcMain.on('bit:event-emit', (_e, { event, payload }) => {
