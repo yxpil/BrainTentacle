@@ -45,11 +45,20 @@ const ALERT_PHASE = {
 // macOS 使用原生 Overlay 标题栏（系统红绿灯按钮），隐藏自绘窗口按钮并为其留出空间；
 // Windows/Linux 保持自绘无边框标题栏不变
 const isMac = navigator.platform.toUpperCase().includes("MAC");
+// 原生 Wayland 会话：客户端 setBounds 被协议禁止，标题栏拖拽改由 CSS -webkit-app-region
+// 交给合成器；这里是渲染层标记，由 preload 注入，非 Wayland 平台保持原有 JS 增量拖拽不变。
+const isWayland = typeof window !== "undefined" && window.__BIT_IS_WAYLAND__ === true;
 
 // 自定义无边框标题栏：与窗口按钮同高的页眉仪表盘（版本/会话/Token/内存），
 // 数据不侵占内容区；中段可拖动，右侧窗口按钮
 export default function TitleBar({ extras, onOpenAutomation }) {
   const { t } = useLang();
+  useEffect(() => {
+    if (!isWayland) return undefined;
+    const el = document.documentElement;
+    el.classList.add("bit-wayland");
+    return () => el.classList.remove("bit-wayland");
+  }, []);
   const win = () => getCurrentWindow();
   const minimize = () => win().minimize().catch(() => {});
   const toggleMax = () => win().toggleMaximize().catch(() => {});
@@ -603,7 +612,10 @@ export default function TitleBar({ extras, onOpenAutomation }) {
     <div
       data-tauri-drag-region
       className="flex h-9 shrink-0 select-none items-center gap-2 pl-4 pr-4 pt-1"
-      style={isMac ? { paddingLeft: 76 } : undefined}
+      style={{
+        ...(isMac ? { paddingLeft: 76 } : {}),
+        ...(isWayland ? { WebkitAppRegion: "drag" } : {}),
+      }}
     >
       {/* 页眉仪表盘（可拖动） */}
       <div
@@ -915,8 +927,18 @@ export default function TitleBar({ extras, onOpenAutomation }) {
       </div>
 
       {/* 弹性拖动区（self-stretch：空 div 在 items-center 下面高度是 0，撑不住就点不到）：
-          右键这块空白 = 从图标库往页眉那一簇补一颗 */}
+          右键这块空白 = 从图标库往页眉那一簇补一颗。
+          原生 Wayland 下 CSS app-region 会吞掉 dblclick，所以单独留一条透明的 no-drag
+          双击带承接最大化；视觉不变，其余大片区域仍可拖拽。 */}
       <div data-tauri-drag-region className="flex-1 self-stretch" onContextMenu={(e) => barAddRef.current?.(e)} />
+      {isWayland && (
+        <div
+          className="h-full w-16 self-stretch"
+          style={{ WebkitAppRegion: "no-drag" }}
+          onDoubleClick={toggleMax}
+          onContextMenu={(e) => barAddRef.current?.(e)}
+        />
+      )}
 
       {/* 常驻工具：模型 / 审批 / 截图 / 朗读 / 子代理，外加宿主注入的偏好项。
           整排横向可拖，改的是这一排的内部顺序（与对话页图标排、左栏导航共用一套机制）；

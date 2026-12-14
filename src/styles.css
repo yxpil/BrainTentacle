@@ -1110,3 +1110,16 @@ html.dark.has-chat-bg .panel-chat::before {
   overflow-x: auto;
   white-space: nowrap;
 }
+
+/* 原生 Wayland：标题栏拖拽交给合成器（-webkit-app-region: drag）。
+   交互元素必须显式 no-drag，否则会被拖拽区吞掉点击；视觉与布局完全不变。 */
+html.bit-wayland [data-tauri-drag-region] button,
+html.bit-wayland [data-tauri-drag-region] input,
+html.bit-wayland [data-tauri-drag-region] select,
+html.bit-wayland [data-tauri-drag-region] textarea,
+html.bit-wayland [data-tauri-drag-region] a,
+html.bit-wayland [data-tauri-drag-region] [role="button"],
+html.bit-wayland [data-tauri-drag-region] [role="switch"],
+html.bit-wayland [data-tauri-drag-region] [role="menuitem"] {
+  -webkit-app-region: no-drag;
+}

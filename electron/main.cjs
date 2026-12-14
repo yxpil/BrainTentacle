@@ -10,25 +10,6 @@ const { app, BrowserWindow, ipcMain, dialog, protocol, net, globalShortcut, powe
 const path = require('path');
 const fs = require('fs');
 
-// ── Linux Wayland 会话：强制回到 Xwayland（Ozone X11）后端 ──
-// 背景：Electron 38.2+ 默认走原生 Wayland 后端。Wayland 协议不允许客户端程序化移动/定位
-// 窗口（setBounds/setPosition 在原生 Wayland 下被静默忽略，见 electron 官方文档 BrowserWindow）。
-// 本项目全平台自绘标题栏（frame:false）的拖动靠 preload 跟踪鼠标增量 → 主进程 setBounds 平移，
-// 双击最大化/按钮点击也依赖这套 JS 事件链。原生 Wayland 下拖动因此完全失效。
-// 解决：仅当 Linux + 当前会话是 Wayland 时，在 app ready 之前强制 Ozone 用 x11 后端
-// （即 Xwayland），让原有的 setBounds 拖动/双击/按钮逻辑原样生效——视觉与功能零改动。
-// - appendSwitch 必须在 ready 之前（Electron 官方文档要求），本段位于文件最顶部，满足。
-// - 若外部已显式指定 Wayland 后端（ELECTRON_OZONE_PLATFORM_HINT=wayland），尊重其选择。
-// - BIT_DISABLE_XWAYLAND=1 作为逃生开关，供需要原生 Wayland 的场景自行关闭。
-if (process.platform === 'linux' && !process.env.BIT_DISABLE_XWAYLAND) {
-  const isWaylandSession =
-    String(process.env.XDG_SESSION_TYPE || '').toLowerCase() === 'wayland' ||
-    !!process.env.WAYLAND_DISPLAY;
-  if (isWaylandSession && !String(process.env.ELECTRON_OZONE_PLATFORM_HINT || '').toLowerCase().includes('wayland')) {
-    try { app.commandLine.appendSwitch('ozone-platform', 'x11'); } catch {}
-  }
-}
-
 // ── userData 隔离：BIT_DATA_DIR 隔离数据目录时，Electron 层的 userData（单实例锁、
 // GPU 缓存等）也一并隔离——否则多实例（E2E/多开）会因单实例锁直接退出
 if (process.env.BIT_DATA_DIR) {

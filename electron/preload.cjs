@@ -22,6 +22,12 @@ try {
 // ── Electron 环境标记：前端据此启用 Electron 专属能力（如 macOS 剪刀截图按钮）──
 window.__BIT_ELECTRON__ = true;
 
+// ── 原生 Wayland 会话标记 ──
+// Wayland 协议不允许客户端用 setBounds 平移窗口，所以这里不再走 JS 增量拖拽；
+// 渲染层据此启用 -webkit-app-region: drag，由合成器直接接管标题栏拖拽。
+window.__BIT_IS_WAYLAND__ = process.platform === 'linux' &&
+  (String(process.env.XDG_SESSION_TYPE || '').toLowerCase() === 'wayland' || !!process.env.WAYLAND_DISPLAY);
+
 // ── 回调注册表：transformCallback 返回 id，事件到达时按 id 取回调用 ──
 const callbacks = new Map(); // handlerId -> { fn }
 let seq = 0;
@@ -167,29 +173,34 @@ document.addEventListener('drop', (e) => {
 });
 
 // ── data-tauri-drag-region：与 Tauri core 注入行为一致 ──
-// 左键按在带属性元素上 → 跟踪 mousemove 增量发主进程平移窗口；双击 → 最大化切换
-let dragOrigin = null; // 起始屏幕坐标
-document.addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || !e.target?.hasAttribute?.('data-tauri-drag-region')) return;
-  dragOrigin = { x: e.screenX, y: e.screenY };
-  ipcRenderer.send('bit:drag-start');
-});
-document.addEventListener('mousemove', (e) => {
-  if (!dragOrigin) return;
-  ipcRenderer.send('bit:drag-move', {
-    dx: e.screenX - dragOrigin.x,
-    dy: e.screenY - dragOrigin.y,
+// X11/Windows/macOS：左键按在带属性元素上 → 跟踪 mousemove 增量发主进程平移窗口；双击 → 最大化切换。
+// 原生 Wayland：setBounds 被协议禁止，这套 JS 拖拽全部停用，改由 CSS -webkit-app-region 交给合成器。
+if (window.__BIT_IS_WAYLAND__) {
+  console.debug('[BIT] Wayland 会话：标题栏拖拽交给合成器（CSS app-region），跳过 setBounds 拖拽');
+} else {
+  let dragOrigin = null; // 起始屏幕坐标
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !e.target?.hasAttribute?.('data-tauri-drag-region')) return;
+    dragOrigin = { x: e.screenX, y: e.screenY };
+    ipcRenderer.send('bit:drag-start');
   });
-});
-document.addEventListener('mouseup', () => {
-  if (!dragOrigin) return;
-  dragOrigin = null;
-  ipcRenderer.send('bit:drag-end');
-});
-document.addEventListener('dblclick', (e) => {
-  if (!e.target?.hasAttribute?.('data-tauri-drag-region')) return;
-  window.__TAURI_INTERNALS__.invoke('plugin:window|toggle_maximize', {});
-});
+  document.addEventListener('mousemove', (e) => {
+    if (!dragOrigin) return;
+    ipcRenderer.send('bit:drag-move', {
+      dx: e.screenX - dragOrigin.x,
+      dy: e.screenY - dragOrigin.y,
+    });
+  });
+  document.addEventListener('mouseup', () => {
+    if (!dragOrigin) return;
+    dragOrigin = null;
+    ipcRenderer.send('bit:drag-end');
+  });
+  document.addEventListener('dblclick', (e) => {
+    if (!e.target?.hasAttribute?.('data-tauri-drag-region')) return;
+    window.__TAURI_INTERNALS__.invoke('plugin:window|toggle_maximize', {});
+  });
+}
 
 // 主题/语言联动：html 的 class（dark）与 lang 属性变化 → 通知主进程（托盘任务面板跟随主界面）。
 // 历史教训：preload 执行时 documentElement 可能还是 null（DOM 未创建）——直接 observe 会
