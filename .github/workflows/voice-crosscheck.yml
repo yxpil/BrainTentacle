@@ -88,7 +88,7 @@ jobs:
           cache: npm
           cache-dependency-path: voice-bridge/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99
 
       # 只缓存 crate 下载（registry + git），不缓存 target/：位核编译每次重来，
       # 但省掉几百个 crate 的拉取，且不会因增量编译的陈旧产物给出假绿。

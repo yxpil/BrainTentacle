@@ -61,7 +61,7 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99
       - name: 版本一致性闸门（tag = package.json = Cargo.toml = Cargo.lock = tauri.conf.json）
         run: |
           TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
@@ -104,7 +104,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99
       - name: 安装交叉编译目标（mac x64 在 arm runner 上交叉构建）
         if: matrix.name == 'macos-x64'
         run: rustup target add x86_64-apple-darwin

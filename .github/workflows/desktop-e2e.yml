@@ -51,7 +51,7 @@ jobs:
           node-version: 22
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99
 
       - name: 缓存 cargo 依赖
         uses: actions/cache@v4
@@ -122,7 +122,7 @@ jobs:
           node-version: 22
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99
 
       - name: 缓存 cargo 依赖
         uses: actions/cache@v4
