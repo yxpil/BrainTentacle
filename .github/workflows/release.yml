@@ -383,7 +383,9 @@ jobs:
             done
           fi
           # dmg 自检：挂上、看到 BIT.app、再弹出
-          MNT=$(hdiutil attach -nobrowse -readonly "release/dmg-universal/BIT_*.dmg" | tail -1 | awk '{print $NF}')
+          # 注意通配符不能放进引号，否则 hdiutil 收到字面量 BIT_*.dmg 会报 No such file。
+          DMG=$(ls release/dmg-universal/BIT_*.dmg | head -1)
+          MNT=$(hdiutil attach -nobrowse -readonly "$DMG" | tail -1 | awk '{print $NF}')
           ls "$MNT/BIT.app/Contents/MacOS/BIT" && hdiutil detach "$MNT" -quiet
       - name: 上传到 Release
         env:
