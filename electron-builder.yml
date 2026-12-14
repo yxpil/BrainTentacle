@@ -80,8 +80,31 @@ mac:
   # 同样是 Mach-O，只写 *.node 会在它身上再次撞墙。
   x64ArchFiles: '**/*darwin*/**'
 
+# deb 依赖声明必须放在顶层 deb 块（DebOptions）：electron-builder 26.x 的
+# LinuxConfiguration 不接受 depends，也不接受 linux.deb；放错位置会导致
+# 「configuration.linux should be null」打包失败。
+# 默认 deb 依赖不含 libxdo3，而 bit.node / bit-cli 原生模块链接了 libxdo.so.3
+# （见 napi 构建：enigo/libxdo），CI 编译期装的是 libxdo-dev，运行期 deb 没声明
+# libxdo3 → 用户装完启动即报「原生模块加载失败: libxdo.so.3」。
+# 下列前 9 项为 electron-builder 默认 deb 依赖原样保留，末尾追加 libxdo3，
+# 避免覆盖默认列表导致其它系统库缺失。
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libxdo3
+
 linux:
-  icon: src-tauri/icons/256x256.png
+  # 用真正的脑触手图标（src-tauri/icons/icon.png，512×512）作为 deb/AppImage/rpm 图标。
+  # 旧值 256x256.png 是纯黑圆+白方块的占位图，导致应用菜单里图标显示异常。
+  icon: src-tauri/icons/icon.png
   category: Development
   maintainer: yxpil <yxpil@users.noreply.github.com>
   target:
